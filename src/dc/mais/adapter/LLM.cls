@@ -25,7 +25,7 @@ Property MaxRetries As %Integer [ InitialExpression = 0 ];
 /// Retry delay in seconds between attempts
 Property RetryDelay As %Numeric [ InitialExpression = 1 ];
 
-/// Indicate which version should be used; ObjectScript is the default.
+/// Selects the implementation used to call LiteLLM: 1 = Embedded Python (default), 0 = ObjectScript.
 Property PythonVersion As %Boolean [ InitialExpression = 1 ];
 
 /// Private properties for Python caches
@@ -42,15 +42,25 @@ Method OnInit() As %Status
     Quit tSC
 }
 
-/// Configure API Keys in Python Environment
+/// Configure API Keys in Python Environment.
+/// Each name listed in APIKeysConfig must match a credential ID (Interoperability > Credentials);
+/// its password is exported as an environment variable with the same name (e.g. OPENAI_API_KEY).
 Method Initialize() [ Language = python ]
 {
     import os
-    for tKeyName in self.APIKeysConfig.split(','): 
-        credential = iris.cls("Ens.Config.Credentials")._OpenId(tKeyName.strip())
-        if not credential:
+    import iris
+
+    for tKeyName in (self.APIKeysConfig or "").split(','):
+        tKeyName = tKeyName.strip()
+        if not tKeyName:
             continue
-        os.environ[tKeyName] = credential.PasswordGet()
+        # IRIS object proxies have no truth value: check existence explicitly
+        if not iris.cls("Ens.Config.Credentials")._ExistsId(tKeyName):
+            iris.cls("Ens.Util.Log").LogWarning("dc.mais.adapter.LLM", "Initialize", f"Credential '{tKeyName}' not found in Interoperability > Credentials")
+            continue
+        credential = iris.cls("Ens.Config.Credentials")._OpenId(tKeyName)
+        os.environ[tKeyName] = credential.Password or ""
+
 }
 
 /// Helper method in pure Python
@@ -177,78 +187,79 @@ Method CallLiteLLMObjectScript(pRequest As dc.mais.messages.LLMRequest, Output p
 
 Method CallLiteLLM(pRequest As dc.mais.messages.LLMRequest) As dc.mais.messages.LLMResponse [ Language = python ]
 {
-    import litellm
     import json
     import time
     import iris
+    import litellm
+
+    def to_dict(obj):
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            return obj
+        if hasattr(obj, 'model_dump'):
+            return obj.model_dump()
+        if hasattr(obj, 'dict'):
+            return obj.dict()
+        return dict(obj)
 
     t_attempt = 0
-    max_retries = self.MaxRetries
-    retry_delay = self.RetryDelay
-
-
+    max_retries = self.MaxRetries or 0
+    retry_delay = self.RetryDelay or 0
     last_error = None
     pResponse = iris.cls("dc.mais.messages.LLMResponse")._New()
 
     while t_attempt <= max_retries:
         t_attempt += 1
-
         try:
-            model = pRequest.Model
-            if not model:
-                model = self.GetDefaultModel()
+            model = pRequest.Model or self.GetDefaultModel()
 
-            messages = [{"role": "user", "content": pRequest.Content}]
-            
+            # Conversation history (same message layout as CallLiteLLMObjectScript)
+            messages = json.loads(pRequest.History) if pRequest.History else []
+
+            # Close the tool loop: feed the tool result back to the LLM
+            if pRequest.ToolCallId and pRequest.ToolOutput:
+                messages.append({"role": "tool", "content": pRequest.ToolOutput, "tool_call_id": pRequest.ToolCallId})
+
+            if pRequest.Content:
+                messages.append({"role": "user", "content": pRequest.Content})
             if pRequest.UserContent:
                 messages.append({"role": "user", "content": pRequest.UserContent})
 
-            response = litellm.completion(model=model, messages=messages)
+            kwargs = {"model": model, "messages": messages, "drop_params": True}
+            if self.Timeout:
+                kwargs["timeout"] = float(self.Timeout)
+            if pRequest.Parameter and pRequest.Parameter.strip():
+                kwargs["tools"] = json.loads(pRequest.Parameter)
+                kwargs["tool_choice"] = "auto"
 
-            pResponse.Model = response.model
+            response = litellm.completion(**kwargs)
 
-            choices_list = []
-            if hasattr(response, 'choices'):
-                for choice in response.choices:
-                    if hasattr(choice, 'model_dump'):
-                        choices_list.append(choice.model_dump())
-                    elif hasattr(choice, 'dict'):
-                        choices_list.append(choice.dict())
-                    else:
-                        choices_list.append(dict(choice))
-            
-            pResponse.Choices = json.dumps(choices_list)
-            if (len(response.choices) > 0 ):
-                pResponse.Content = response.choices[0].message.content
+            pResponse.Model = response.model or ""
+            choices = [to_dict(c) for c in (response.choices or [])]
+            pResponse.Choices = json.dumps(choices, default=str)
 
-            if hasattr(response, 'usage'):
-                if hasattr(response.usage, 'model_dump'):
-                    pResponse.Usage = json.dumps(response.usage.model_dump())
-                else:
-                    pResponse.Usage = json.dumps(dict(response.usage))
+            if choices:
+                message = choices[-1].get("message") or {}
+                pResponse.Content = message.get("content") or ""
+                tool_calls = message.get("tool_calls")
+                if tool_calls:
+                    pResponse.ToolCalls = json.dumps([to_dict(tc) for tc in tool_calls], default=str)
 
-            if hasattr(response, 'error') and response.error:
-                pResponse.Error = json.dumps(dict(response.error))
+            usage = getattr(response, "usage", None)
+            if usage:
+                pResponse.Usage = json.dumps(to_dict(usage), default=str)
 
             return pResponse
 
         except Exception as e:
             last_error = str(e)
-            
-            class_name = "dc.mais.adapter.LiteLLM"
-            iris.cls("Ens.Util.Log").LogError(class_name, "CallLiteLLM", f"LiteLLM call attempt {t_attempt} failed: {last_error}")
-
+            iris.cls("Ens.Util.Log").LogError("dc.mais.adapter.LLM", "CallLiteLLM", f"LiteLLM call attempt {t_attempt} failed: {last_error}")
             if t_attempt > max_retries:
                 break
-
             time.sleep(retry_delay)
 
-    error_payload = {
-        "message": "All LiteLLM call attempts failed",
-        "details": last_error
-    }
-    pResponse.Error = json.dumps(error_payload)
-
+    pResponse.Error = json.dumps({"message": "All LiteLLM call attempts failed", "details": last_error})
     return pResponse
 }
 

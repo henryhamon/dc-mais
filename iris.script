@@ -24,4 +24,7 @@
     set ^UnitTestRoot="/usr/irissys/.vscode/IRISAPP/UnitTestRoot"
 
     zpm "load /home/irisowner/dev/ -v":1:1
+
+    // Load the sample (bistro) production: dc.sample.Production
+    do $SYSTEM.OBJ.LoadDir("/home/irisowner/dev/src/dc/sample", "ck", , 1)
     halt

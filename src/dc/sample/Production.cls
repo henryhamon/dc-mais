@@ -4,12 +4,11 @@ Class dc.sample.Production Extends Ens.Production
 XData ProductionDefinition
 {
 <Production Name="dc.sample.Production" TestingEnabled="true" LogGeneralTraceEvents="true">
-  <Description></Description>
+  <Description>dc-mais sample: French bistro multi-agent system (Greeter, MenuExpert, OrderTaker, OrderSubmitter)</Description>
   <ActorPoolSize>2</ActorPoolSize>
-  <Item Name="LLM" Category="" ClassName="dc.mais.operation.LLM" PoolSize="1" Enabled="true" Foreground="false" Comment="" LogTraceEvents="true" Schedule="">
+  <Item Name="LLM" Category="Engine" ClassName="dc.mais.operation.LLM" PoolSize="1" Enabled="true" Foreground="false" Comment="" LogTraceEvents="true" Schedule="">
     <Setting Target="Adapter" Name="APIKeysConfig">AZURE_API_BASE,AZURE_API_VERSION,AZURE_API_KEY</Setting>
     <Setting Target="Adapter" Name="DefaultModel">azure/gpt-5-chat</Setting>
-    <Setting Target="Adapter" Name="BaseURL">https://fb2adfc2ac08.ngrok-free.app/api/generate</Setting>
   </Item>
   <Item Name="Agent.Greeter" Category="Agents" ClassName="dc.mais.operation.Agent" PoolSize="1" Enabled="true" Foreground="false" Comment="" LogTraceEvents="false" Schedule="">
     <Setting Target="Adapter" Name="Name">Greeter</Setting>
@@ -41,7 +40,7 @@ XData ProductionDefinition
 - Recommend dishes based on customer preferences
 - Suggest appetizers, mains, desserts, and beverage pairings
 - Answer questions about ingredients
-- CRITICAL: If the customer indicates intent to order (e.g., "I want", "I'll have"), IMMEDIATELY use handoff_to_agent("OrderTaker"). Do not write a response first.</Setting>]]></Setting>
+- CRITICAL: If the customer indicates intent to order (e.g., "I want", "I'll have"), IMMEDIATELY use handoff_to_agent("OrderTaker"). Do not write a response first.]]></Setting>
     <Setting Target="Adapter" Name="Target">order_taker</Setting>
     <Setting Target="Adapter" Name="Tools">[{
         "type": "function",
@@ -56,7 +55,11 @@ XData ProductionDefinition
         }
     }]</Setting>
   </Item>
-  <Item Name="Orchestrator" Category="" ClassName="dc.sample.process.Orchestrator" PoolSize="1" Enabled="true" Foreground="false" Comment="" LogTraceEvents="false" Schedule="">
+  <Item Name="Orchestrator" Category="Engine" ClassName="dc.mais.process.Orchestrator" PoolSize="1" Enabled="true" Foreground="false" Comment="dc-mais engine: conversation flow + ReAct loop" LogTraceEvents="false" Schedule="">
+  </Item>
+  <Item Name="AgentRouter" Category="Engine" ClassName="dc.sample.process.AgentRouter" PoolSize="1" Enabled="true" Foreground="false" Comment="Maps target names (greeter, menu_expert...) to Agent.* operations" LogTraceEvents="false" Schedule="">
+  </Item>
+  <Item Name="ToolRunner" Category="Engine" ClassName="dc.sample.process.ToolRunner" PoolSize="1" Enabled="true" Foreground="false" Comment="Maps tool names (get_menu, add_to_order...) to Tool.* operations" LogTraceEvents="false" Schedule="">
   </Item>
   <Item Name="Agent.OrderTaker" Category="Agents" ClassName="dc.mais.operation.Agent" PoolSize="1" Enabled="true" Foreground="false" Comment="" LogTraceEvents="false" Schedule="">
     <Setting Target="Adapter" Name="Goal">Create complete and accurate orders by carefully adding items and confirming details</Setting>

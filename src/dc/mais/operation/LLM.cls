@@ -15,17 +15,16 @@ Method CallLiteLLM(pRequest As dc.mais.messages.LLMRequest, Output oResponse As 
         // Create response object
         Set oResponse = ##class(dc.mais.messages.LLMResponse).%New()
         
-        // Call the adapter
-
-        // Python version
-        Set:(..Adapter.PythonVersion) oResponse = ..Adapter.CallLiteLLM(pRequest)
-
-        // ObjectScript version
-        If ('..Adapter.PythonVersion) {
-            Set tSC = ..Adapter.CallLiteLLM(pRequest, .oResponse)
+        // Call the adapter (implementation selected by the PythonVersion setting)
+        If (..Adapter.PythonVersion) {
+            Set oResponse = ..Adapter.CallLiteLLM(pRequest)
+            If (oResponse.Error '= "") {
+                $$$LOGWARNING("LLM call returned an error: "_oResponse.Error)
+            }
+        } Else {
+            Set tSC = ..Adapter.CallLiteLLMObjectScript(pRequest, .oResponse)
             If $$$ISERR(tSC) Quit
         }
-
     }
     Catch ex {
         Set tSC = ex.AsStatus()

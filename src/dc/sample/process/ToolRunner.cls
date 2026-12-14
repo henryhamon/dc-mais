@@ -22,6 +22,23 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
 <parameter name='MAXLEN'  value='25000' />
 </parameters>
 </property>
+<property name='TableNumber' type='%Integer' initialexpression='$Random(20)+1' instantiate='0' />
+<property name='OrderItemName' type='%String' instantiate='0' >
+<parameters>
+<parameter name='MAXLEN'  value='250' />
+</parameters>
+</property>
+<property name='OrderExtras' type='%String' instantiate='0' >
+<parameters>
+<parameter name='MAXLEN'  value='500' />
+</parameters>
+</property>
+<property name='OrderSpecialRequests' type='%String' instantiate='0' >
+<parameters>
+<parameter name='MAXLEN'  value='500' />
+</parameters>
+</property>
+<property name='OrderQuantity' type='%Integer' initialexpression='1' instantiate='0' />
 </context>
 <sequence xend='200' yend='1000' >
 <assign name="Set Target" property="context.Target" value="request.ToolName" action="set" languageOverride="" xpos='200' ypos='250' />
@@ -93,6 +110,9 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
 <assign property="callrequest.SpecialRequests" value="context.OrderSpecialRequests" action="set" languageOverride="" />
 <assign property="callrequest.Quantity" value="context.OrderQuantity" action="set" languageOverride="" />
 </request>
+<response type='dc.sample.message.AddResponse' >
+<assign property="context.ToolResult" value="$Select(callresponse.Success:callresponse.Message,1:&quot;Item not added: &quot;_context.OrderItemName_&quot; was not found in the menu.&quot;)" action="set" languageOverride="" />
+</response>
 </call>
 <sync name='Wait' calls='Add to Order' type='all' xpos='1415' ypos='700' />
 </case>

@@ -44,7 +44,7 @@ Agents are not just prompts; they are configured components. You define:
 
 The framework automatically injects a native tool called `handoff_to_agent`, allowing the LLM to request a transfer when it finishes its task.
 
-### 2. The Engine (`dc.mais.engine.Orchestrator`)
+### 2. The Engine (`dc.mais.process.Orchestrator`)
 
 This is the brain of the operation. It abstracts the complexity of the AI loop:
 
@@ -57,6 +57,16 @@ To keep the engine generic, you implement two simple BPLs in your namespace:
 
 * **AgentRouter:** Receives a target name (e.g., "order_taker") and routes it to the correct Business Operation.
 * **ToolRunner:** Receives a tool name (e.g., "add_to_order") and executes the specific ObjectScript logic.
+
+The Orchestrator calls its collaborators **by production item name**, so these names are part of the contract:
+
+| Item name | Class | Role |
+|---|---|---|
+| `Orchestrator` | `dc.mais.process.Orchestrator` | Engine (BPL). Entry point: receives `dc.mais.messages.ProcessRequest` |
+| `LLM` | `dc.mais.operation.LLM` | Calls the model through LiteLLM |
+| `AgentRouter` | your BPL (sample: `dc.sample.process.AgentRouter`) | Maps a target name to an `Agent.*` item |
+| `ToolRunner` | your BPL (sample: `dc.sample.process.ToolRunner`) | Maps a tool name to a `Tool.*` item |
+| `Agent.*` | `dc.mais.operation.Agent` | One item per persona |
 
 ---
 
@@ -103,6 +113,79 @@ docker-compose down --rmi all
 ```
 
 
+
+---
+
+## ▶️ Running the Sample Production
+
+The repository ships a complete example, **`dc.sample.Production`**: a French bistro where four agents
+(**Greeter → MenuExpert → OrderTaker → OrderSubmitter**) talk to the customer, hand off to each other and
+call tools (`get_menu`, `add_to_order`, `get_order`, `clear_order`, `place_order`).
+
+```
+ProcessRequest ─▶ Orchestrator (dc.mais.process.Orchestrator)
+                     │
+                     ├─▶ AgentRouter ─▶ Agent.Greeter / Agent.MenuExpert / Agent.OrderTaker / Agent.OrderSubmitter
+                     │                   (returns the persona's system prompt + tools)
+                     ├─▶ LLM (dc.mais.operation.LLM → LiteLLM)
+                     │
+                     └─▶ ToolRunner ─▶ Tool.GetMenu / Tool.AddToOrder / Tool.GetOrder / Tool.ClearOrder / Tool.PlaceOrder
+```
+
+### 1. Load the sample
+
+With Docker the sample is compiled automatically into the `IRISAPP` namespace. If you installed with IPM,
+load it from a clone of this repository:
+
+```objectscript
+do $SYSTEM.OBJ.LoadDir("/path/to/dc-mais/src/dc/sample", "ck", , 1)
+```
+
+### 2. Configure the LLM credentials
+
+The `LLM` operation uses [LiteLLM](https://docs.litellm.ai/docs/providers), so any provider works. API keys are
+read from **Interoperability > Configure > Credentials**: for every name listed in the `APIKeysConfig` setting,
+create a credential **with that exact ID** and put the secret in the **Password** field. It is exported as an
+environment variable when the operation starts.
+
+| Provider | `APIKeysConfig` | `DefaultModel` |
+|---|---|---|
+| OpenAI | `OPENAI_API_KEY` | `gpt-4o-mini` |
+| Anthropic | `ANTHROPIC_API_KEY` | `claude-sonnet-4-5` |
+| Azure OpenAI (sample default) | `AZURE_API_BASE,AZURE_API_VERSION,AZURE_API_KEY` | `azure/<your-deployment>` |
+
+Edit the `LLM` item settings (`APIKeysConfig`, `DefaultModel`) accordingly. The model must support tool calling.
+`PythonVersion` picks the implementation (Embedded Python, the default, or ObjectScript); both behave the same.
+
+### 3. Start and test
+
+1. Open the Management Portal (`http://localhost:<port>/csp/sys/UtilHome.csp`, port mapped to 52773), switch to
+   `IRISAPP`, go to **Interoperability > Configure > Production** and open **`dc.sample.Production`**. Click **Start**.
+2. Select the **Orchestrator** item, open the **Actions** tab and click **Test** (the production has `TestingEnabled`).
+3. Request type `dc.mais.messages.ProcessRequest`, fill **Content** (e.g. `Hi! What do you recommend for dinner?`)
+   and leave **Assignee** and **History** empty: the conversation starts with the `greeter` agent.
+4. The response (`ProcessResponse`) contains `Content` (the answer), `CurrentAgent` and `History` (JSON).
+   To continue the conversation, send the next message with **History** and **Assignee** = the values returned.
+5. Click **Visual Trace** to see each agent, LLM call, handoff and tool execution.
+
+From a terminal you can drive the same flow:
+
+```objectscript
+zn "IRISAPP"
+set req = ##class(dc.mais.messages.ProcessRequest).%New()
+set req.Content = "Hi! I'd like the Coq au Vin, please."
+set sc = ##class(EnsLib.Testing.Service).SendTestRequest("Orchestrator", req, .resp, .sessionId, 1)
+write resp.CurrentAgent, !, resp.Content
+```
+
+### Troubleshooting
+
+* **`ErrException ... getProductionItems`** – an item points to a class that does not exist in the namespace. Check
+  that the `Orchestrator` item uses `dc.mais.process.Orchestrator` and that the sample classes are compiled.
+* **`All LiteLLM call attempts failed` / authentication errors** – the credential IDs do not match the names in
+  `APIKeysConfig`, or `DefaultModel` does not match the provider. Restart the `LLM` item after changing credentials.
+* **`ModuleNotFoundError: litellm`** – install it for Embedded Python: `pip install --target <iris>/mgr/python litellm`
+  (done automatically by the Dockerfile).
 
 ---
 

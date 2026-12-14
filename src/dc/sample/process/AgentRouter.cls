@@ -34,7 +34,7 @@ XData BPL [ XMLNamespace = "http://www.intersystems.com/bpl" ]
 <case condition='context.Target="greeter"' name='Greeter' >
 <call name='Agent Greeter' target='Agent.Greeter' async='0' xpos='335' ypos='500' >
 <request type='dc.mais.messages.AgentRequest' >
-<assign property="callrequest.UserInput" value="&quot;xxx&quot;" action="set" languageOverride="" />
+<assign property="callrequest.UserInput" value="&quot;&quot;" action="set" languageOverride="" />
 </request>
 <response type='dc.mais.messages.AgentResponse' >
 <assign property="context.CurrentSystemPrompt" value="callresponse.Content" action="set" languageOverride="" />
